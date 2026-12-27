@@ -360,7 +360,11 @@ class Parser:
                 expr = ("call", tok.line, expr, args)
             elif self.cur.type == ".":
                 tok = self.advance()
-                attr = self.expect("IDENT", "توقعت اسم خاصية بعد .").value
+                # «صنف» كلمة مفتاحية لكنها أيضاً خاصية DOM (className)
+                if self.cur.type == "CLASS":
+                    attr = self.advance().value
+                else:
+                    attr = self.expect("IDENT", "توقعت اسم خاصية بعد .").value
                 expr = ("attr", tok.line, expr, attr)
             elif self.cur.type == "[":
                 tok = self.advance(); index = self.expression()
@@ -385,23 +389,30 @@ class Parser:
             expr = self.expression(); self.expect(")", "توقعت )"); return expr
         if tok.type == "[":
             items = []
+            self.skip_separators()
             if self.cur.type != "]":
                 items.append(self.expression())
+                self.skip_separators()
                 while self.match(","):
+                    self.skip_separators()
                     if self.cur.type == "]":
                         break
                     items.append(self.expression())
+                    self.skip_separators()
             self.expect("]", "توقعت ]")
             return ("list", tok.line, items)
         if tok.type == "{":
             pairs = []
+            self.skip_separators()
             if self.cur.type != "}":
                 while True:
                     key = self.expression()
                     self.expect(":", "توقعت : في القاموس")
                     pairs.append((key, self.expression()))
+                    self.skip_separators()
                     if not self.match(","):
                         break
+                    self.skip_separators()
                     if self.cur.type == "}":
                         break
             self.expect("}", "توقعت } لإغلاق القاموس")

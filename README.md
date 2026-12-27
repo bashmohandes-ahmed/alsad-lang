@@ -48,6 +48,7 @@ python3 -m alsad --أصلي examples/native.sad      # الوضع الأصلي C
 python3 -m alsad --html examples/web_app.sad    # صفحة ويب HTML + JavaScript
 python3 -m alsad --js examples/web_app.sad app.js
 python3 examples/fullstack/server.py            # مثال Fullstack كامل
+python3 site/build.py        # موقع لغة الصاد الكامل (مكتوب بالصاد) ← site/index.html
 python3 -m alsad            # الوضع التفاعلي
 ```
 
