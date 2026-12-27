@@ -13,6 +13,7 @@ import statistics
 import time
 from types import SimpleNamespace
 
+from .icons import icon_svg as _icon_svg
 from .core import (Parser, check_type, display, find_sad_module, make_stdlib,
                    sad_module_exports, tokenize, type_name)
 
@@ -21,7 +22,7 @@ BUILTIN_NAMES = {
     "يحتوي", "كبير", "صغير", "قسم", "اجمع", "استبدل", "يبدأ_ب", "ينتهي_ب",
     "جذر", "مطلق", "تقريب", "أرضية", "سقف", "جيب", "جيب_تمام", "ظل",
     "لوغاريتم", "ط", "عشوائي", "رتب", "اعكس", "مجموع", "أكبر", "أصغر",
-    "مدى", "اقرأ_ملف", "اكتب_ملف", "أضف_لملف",
+    "مدى", "اقرأ_ملف", "اكتب_ملف", "أضف_لملف", "أيقونة",
 }
 
 
@@ -73,6 +74,7 @@ def runtime_namespace(out=None, input_fn=input):
         "اقرأ_ملف": lambda path: open(path, encoding="utf-8").read(),
         "اكتب_ملف": lambda path, text: open(path, "w", encoding="utf-8").write(str(text)),
         "أضف_لملف": lambda path, text: open(path, "a", encoding="utf-8").write(str(text)),
+        "أيقونة": lambda name, size=24, color="currentColor": _icon_svg(name, size, color),
     }
 
 

@@ -208,7 +208,7 @@ class CppTranspiler:
                     "اعكس": self.infer(expr[3][0]) if expr[3] else "vector<double>",
                     "مدى": "vector<long long>", "قسم": "vector<string>", "اجمع": "string",
                     "كبير": "string", "صغير": "string", "استبدل": "string", "قص": "string",
-                    "عكس_نص": "string", "قالب": "string", "اقرأ_ملف": "string",
+                    "عكس_نص": "string", "أيقونة": "string", "قالب": "string", "اقرأ_ملف": "string",
                     "يحتوي": "bool", "يبدأ_ب": "bool", "ينتهي_ب": "bool", "تأكد": "bool",
                     "الآن": "double", "مفاتيح": "vector<string>",
                 }.get(name, "?")

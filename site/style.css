@@ -40,3 +40,18 @@ main{max-width:1100px;margin:0 auto;padding:0 1rem 3rem}main>h1{display:none}
 .footer{text-align:center;padding:3rem 1rem 0;color:var(--muted)}
 #sad-output{max-width:1100px;margin:1rem auto;background:#141a33;color:#a7f3d0;border-radius:1rem;padding:1rem;white-space:pre-wrap}
 @media(max-width:640px){.nav{justify-content:center}.nav-links{margin:0}.hero{padding:2.4rem .8rem}}
+
+.sad-icon{display:inline-flex;vertical-align:-.35em;line-height:0}
+.logo{display:inline-flex;align-items:center;gap:.45rem}
+.theme-btn{display:inline-flex;align-items:center;gap:.45rem}
+.card-icon{width:56px;height:56px;display:grid;place-items:center;border-radius:18px;color:#fff;background:linear-gradient(135deg,var(--violet),var(--pink));margin-bottom:.8rem}
+.card.c2 .card-icon{background:linear-gradient(135deg,var(--pink),var(--orange))}
+.card.c3 .card-icon{background:linear-gradient(135deg,var(--orange),var(--teal))}
+.card.c4 .card-icon{background:linear-gradient(135deg,var(--teal),var(--blue))}
+.card.c5 .card-icon{background:linear-gradient(135deg,var(--blue),var(--violet))}
+.card.c6 .card-icon{background:linear-gradient(135deg,var(--green),var(--teal))}
+.icon-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:.9rem}
+.icon-cell{background:var(--card);border:1px solid #00000010;border-radius:1.1rem;padding:1rem .4rem;text-align:center;color:var(--violet);box-shadow:0 6px 18px #17203a10;transition:transform .15s}
+.icon-cell:hover{transform:translateY(-3px) scale(1.04);color:var(--pink)}
+#app.dark .icon-cell{background:#1b2140;color:#c4b5fd}
+.icon-name{display:block;margin-top:.45rem;font-weight:700;color:var(--muted);font-size:.9rem}

@@ -1,4 +1,4 @@
-"""اختبارات الدفعة الثانية: 20 مكتبة جديدة (الإجمالي 71 وحدة .sad)."""
+"""اختبارات الدفعة الثانية: 20 مكتبة جديدة (الإجمالي 72 وحدة .sad)."""
 import glob
 import os
 import unittest
@@ -26,9 +26,9 @@ class Test71Libraries(unittest.TestCase):
         for out in all_modes(code):
             self.assertEqual(out, expected)
 
-    def test_count_is_71(self):
+    def test_count_is_72(self):
         folder = os.path.join(os.path.dirname(__file__), "..", "alsad", "مكتبة")
-        self.assertEqual(len(glob.glob(os.path.join(folder, "*.sad"))), 71)
+        self.assertEqual(len(glob.glob(os.path.join(folder, "*.sad"))) , 72)
 
     def test_math_batch(self):
         self.assert_modes("""

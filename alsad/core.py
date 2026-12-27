@@ -669,6 +669,9 @@ def sad_module_exports(statements) -> list[str]:
     return names
 
 
+from .icons import icon_svg as _icon_svg
+
+
 class Interpreter:
     def __init__(self, out: Callable[[str], None] | None = None, input_fn=input, base_dir: str | None = None):
         self.base_dir = base_dir or os.getcwd()
@@ -718,6 +721,7 @@ class Interpreter:
             "اقرأ_ملف": lambda path: open(path, encoding="utf-8").read(),
             "اكتب_ملف": lambda path, text: open(path, "w", encoding="utf-8").write(str(text)),
             "أضف_لملف": lambda path, text: open(path, "a", encoding="utf-8").write(str(text)),
+            "أيقونة": lambda name, size=24, color="currentColor": _icon_svg(name, size, color),
         }.items():
             self.globals.define(name, fn)
 
