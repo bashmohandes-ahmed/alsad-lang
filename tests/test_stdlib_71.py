@@ -28,7 +28,7 @@ class Test71Libraries(unittest.TestCase):
 
     def test_count_is_72(self):
         folder = os.path.join(os.path.dirname(__file__), "..", "alsad", "مكتبة")
-        self.assertEqual(len(glob.glob(os.path.join(folder, "*.sad"))) , 72)
+        self.assertEqual(len(glob.glob(os.path.join(folder, "*.sad"))) , 73)
 
     def test_math_batch(self):
         self.assert_modes("""

@@ -258,7 +258,7 @@ alsad/checker.py   فاحص الأنواع الثابت
 alsad/web.py       الويب: الصاد ← JavaScript + توليد HTML/CSS + DOM
 alsad/server.py    خادم ويب مدمج (مسارات + JSON + ملفات ثابتة)
 alsad/vm.py        مترجم بايت‌كود + آلة افتراضية + صيغة .sadbc
-alsad/مكتبة/       72 مكتبة قياسية مكتوبة بلغة الصاد (.sad)
+alsad/مكتبة/       73 مكتبة قياسية مكتوبة بلغة الصاد (.sad)
 alsad/__main__.py  نقطة التشغيل: python -m alsad
 examples/          أمثلة: hello, fibonacci, fizzbuzz, lists
 tests/             اختبارات unittest
@@ -286,3 +286,24 @@ python3 examples/fullstack/server.py                # خادم + API + واجه�
 **ملكية خاصة — جميع الحقوق محفوظة © 2026 Ahmed Farag.**
 لا يجوز الاستخدام أو النسخ أو التعديل أو التوزيع أو البيع أو إنشاء
 أعمال مشتقة دون إذن كتابي مسبق. انظر [LICENSE](LICENSE).
+
+## الأدوات والدفع
+
+```bash
+python3 -m alsad نسّق ملف.sad          # منسّق (--check للفحص فقط)
+python3 -m alsad حلّل ملف.sad          # محلّل: متغيرات غير مستخدمة وأسلوب
+python3 -m alsad صحّح ملف.sad --break=4  # مصحّح: نقاط توقف وتتبع ومتغيرات
+python3 -m alsad حزمة تهيئة مشروعي      # مدير حزم: صاد.json
+python3 -m alsad حزمة أضف مكتبتي ./مكتبتي.sad
+python3 -m alsad حزمة ثبّت
+```
+
+مكتبة `دفع` تولّد روابط Stripe Payment Link وPayPal Checkout/PayPal.Me
+دون أي مفاتيح سرية. إنشاء جلسة Stripe برمجياً يحتاج مفتاحاً سرياً على
+الخادم فقط، ولا يوضع في كود العميل أو المستودع.
+
+```sad
+السلام عليكم
+استورد دفع
+اطبع(دفع.رابط_بايبال("shop@example.com", "منتج", 49.9, "USD"))
+```

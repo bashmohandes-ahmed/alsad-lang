@@ -1022,6 +1022,60 @@ def main(argv=None) -> int:
     if argv and argv[0] in ("--version", "-v", "الإصدار"):
         print("لغة الصاد 0.5.0")
         return 0
+    if argv and argv[0] in ("نسّق", "نسق", "format", "fmt") and len(argv) > 1:
+        try:
+            from .tools import format_source
+            check = "--check" in argv or "--افحص" in argv
+            path = [a for a in argv[1:] if not a.startswith("-")][0]
+            source = open(path, encoding="utf-8").read()
+            formatted = format_source(source)
+            if check:
+                print("منسّق ✓" if formatted == source else "يحتاج تنسيقاً")
+                return 0 if formatted == source else 1
+            open(path, "w", encoding="utf-8").write(formatted)
+            print(f"تم تنسيق {path}")
+            return 0
+        except (OSError, IndexError) as exc:
+            print(exc, file=sys.stderr); return 1
+    if argv and argv[0] in ("حلّل", "حلل", "lint") and len(argv) > 1:
+        try:
+            from .tools import lint_file
+            issues = lint_file(argv[1])
+            for issue in issues: print(issue)
+            print("لا مشاكل ✓" if not issues else f"{len(issues)} ملاحظة")
+            return 1 if any(i.severity == "تحذير" for i in issues) else 0
+        except OSError as exc:
+            print(exc, file=sys.stderr); return 1
+    if argv and argv[0] in ("حزمة", "package", "pkg"):
+        try:
+            from .tools import add_dependency, init_package, install_dependencies, read_manifest
+            action = argv[1] if len(argv) > 1 else "list"
+            if action in ("init", "تهيئة"):
+                data = init_package(argv[2] if len(argv) > 2 else ".")
+                print(f"تم إنشاء حزمة {data['الاسم']}")
+            elif action in ("add", "أضف") and len(argv) > 3:
+                add_dependency(".", argv[2], argv[3]); print(f"أُضيفت {argv[2]}")
+            elif action in ("install", "ثبّت", "ثبت"):
+                installed = install_dependencies(argv[2] if len(argv) > 2 else ".")
+                print("ثُبّت: " + (", ".join(installed) if installed else "لا اعتماديات"))
+            else:
+                print(read_manifest(argv[2] if len(argv) > 2 else "."))
+            return 0
+        except Exception as exc:
+            print(exc, file=sys.stderr); return 1
+    if argv and argv[0] in ("صحّح", "صحح", "debug") and len(argv) > 1:
+        try:
+            from .tools import SadDebugger
+            breaks = [int(a.split("=",1)[1]) for a in argv if a.startswith("--break=") or a.startswith("--نقطة=")]
+            result = SadDebugger(breaks).run(open(argv[1], encoding="utf-8").read(),
+                                             base_dir=os.path.dirname(os.path.abspath(argv[1])))
+            for out in result["output"]: print(out)
+            print("الأسطر:", [t["line"] for t in result["trace"]])
+            print("نقاط التوقف:", result["breakpoint_hits"])
+            print("المتغيرات:", result["variables"])
+            return 0
+        except Exception as exc:
+            print(exc, file=sys.stderr); return 1
     if argv and argv[0] in ("run", "شغّل", "شغل"):
         argv = argv[1:]
     elif argv and argv[0] in ("repl", "تفاعلي"):
