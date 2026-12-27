@@ -940,7 +940,7 @@ def run_source(source: str, out=None) -> Interpreter:
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("--version", "-v", "الإصدار"):
-        print("لغة الصاد 0.2.0")
+        print("لغة الصاد 0.3.0")
         return 0
     if argv and argv[0] in ("run", "شغّل", "شغل"):
         argv = argv[1:]
@@ -971,6 +971,34 @@ def main(argv=None) -> int:
         except (SadError, OSError) as exc:
             print(exc, file=sys.stderr)
             return 1
+    elif argv and argv[0] in ("--js", "جافاسكريبت", "js") and len(argv) > 1:
+        try:
+            with open(argv[1], encoding="utf-8") as fh:
+                from .web import transpile_js
+                js = transpile_js(fh.read(), base_dir=os.path.dirname(os.path.abspath(argv[1])))
+            if len(argv) > 2:
+                with open(argv[2], "w", encoding="utf-8") as fh:
+                    fh.write(js)
+                print(f"تم إنشاء {argv[2]}")
+            else:
+                print(js)
+            return 0
+        except (SadError, OSError) as exc:
+            print(exc, file=sys.stderr)
+            return 1
+    elif argv and argv[0] in ("--html", "صفحة", "html") and len(argv) > 1:
+        try:
+            with open(argv[1], encoding="utf-8") as fh:
+                from .web import generate_html
+                page = generate_html(fh.read(), base_dir=os.path.dirname(os.path.abspath(argv[1])))
+            out_path = argv[2] if len(argv) > 2 else os.path.splitext(argv[1])[0] + ".html"
+            with open(out_path, "w", encoding="utf-8") as fh:
+                fh.write(page)
+            print(f"تم إنشاء {out_path}")
+            return 0
+        except (SadError, OSError) as exc:
+            print(exc, file=sys.stderr)
+            return 1
     elif argv and argv[0] in ("new", "جديد") and len(argv) > 1:
         os.makedirs(argv[1], exist_ok=True)
         with open(os.path.join(argv[1], "main.sad"), "w", encoding="utf-8") as fh:
@@ -980,17 +1008,20 @@ def main(argv=None) -> int:
     interp = Interpreter(base_dir=os.path.dirname(os.path.abspath(argv[-1])) if argv else None)
     try:
         if argv and argv[0] in ("-h", "--help", "مساعدة"):
-            print("لغة الصاد — الاستخدام: python -m alsad [--سريع|--أصلي] ملف.sad   أو بدون ملف للوضع التفاعلي")
+            print("لغة الصاد — الاستخدام: python -m alsad [--سريع|--أصلي|--أصلي-محسّن] ملف.sad | --js ملف.sad | --html ملف.sad   أو بدون ملف للوضع التفاعلي")
             return 0
         fast = any(a in ("--fast", "--سريع", "-س") for a in argv)
-        native = any(a in ("--native", "--أصلي", "-أ") for a in argv)
-        argv = [a for a in argv if a not in ("--fast", "--سريع", "-س", "--native", "--أصلي", "-أ")]
+        pgo = any(a in ("--pgo", "--أصلي-محسّن") for a in argv)
+        native = pgo or any(a in ("--native", "--أصلي", "-أ") for a in argv)
+        no_memo = any(a in ("--no-memo", "--بلا-تذكير") for a in argv)
+        argv = [a for a in argv if a not in ("--fast", "--سريع", "-س", "--native", "--أصلي", "-أ",
+                                              "--pgo", "--أصلي-محسّن", "--no-memo", "--بلا-تذكير")]
         if argv:
             with open(argv[0], encoding="utf-8") as fh:
                 source = fh.read()
             if native:
                 from .cpp import run_native
-                return run_native(source)
+                return run_native(source, memo=not no_memo, pgo=pgo)
             elif fast:
                 from .compiler import run_fast
                 run_fast(source, base_dir=os.path.dirname(os.path.abspath(argv[0])))

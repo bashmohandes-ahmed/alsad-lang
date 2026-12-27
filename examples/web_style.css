@@ -1,0 +1,10 @@
+/* تنسيق مثال الويب — يُمرَّر إلى generate_html(css=...) */
+body { font-family: system-ui, Tahoma, sans-serif; margin: 0; padding: 2rem 1rem;
+  background: linear-gradient(135deg, #0f2027, #203a43, #2c5364); color: #fff;
+  min-height: 100vh; }
+main { max-width: 640px; margin: 0 auto; text-align: center; }
+button { font: inherit; font-size: 1.1rem; padding: .75rem 2rem; border: 0;
+  border-radius: 999px; background: #f5c518; color: #111; cursor: pointer; }
+button:hover { filter: brightness(1.1); }
+#sad-output { background: #0006; padding: 1rem; border-radius: .75rem;
+  white-space: pre-wrap; text-align: right; }
