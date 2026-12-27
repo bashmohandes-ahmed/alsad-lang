@@ -613,11 +613,44 @@ def make_stdlib() -> dict[str, dict[str, Any]]:
 # أسماء وحدات بديلة مريحة
 STDLIB_ALIASES = {}
 
+SAD_LIBRARY_DIR = "مكتبة"
+
+
+def find_sad_module(name: str, base_dir: str | None = None) -> str | None:
+    """ابحث عن وحدة مكتوبة بلغة الصاد نفسها (.sad) بالاسم المجرد.
+
+    ترتيب البحث: مكتبة/ بجانب البرنامج، ثم مكتبة/ في مجلد العمل،
+    ثم المكتبة المدمجة داخل حزمة alsad، ثم مكتبة/ في جذر المشروع.
+    """
+    if not name or "/" in name or "\\" in name or name.endswith(".sad"):
+        return None
+    here = os.path.dirname(os.path.abspath(__file__))
+    roots = []
+    if base_dir:
+        roots.append(base_dir)
+    roots += [os.getcwd(), here, os.path.dirname(here)]
+    for root in roots:
+        candidate = os.path.join(root, SAD_LIBRARY_DIR, name + ".sad")
+        if os.path.exists(candidate):
+            return os.path.realpath(candidate)
+    return None
+
+
+def sad_module_exports(statements) -> list[str]:
+    """أسماء المستوى الأعلى التي تُصدّرها وحدة صاد."""
+    names = []
+    for stmt in statements:
+        if stmt[0] in ("func", "class", "let"):
+            if stmt[2] not in names:
+                names.append(stmt[2])
+    return names
+
 
 class Interpreter:
     def __init__(self, out: Callable[[str], None] | None = None, input_fn=input, base_dir: str | None = None):
         self.base_dir = base_dir or os.getcwd()
         self._imported: set[str] = set()
+        self._modules: dict[str, dict] = {}
         self.out = out or (lambda s: print(s))
         self.input_fn = input_fn
         self.globals = Env()
@@ -828,6 +861,24 @@ class Interpreter:
         if lib is not None:
             env.define(target, lib)
             return
+        sad_path = find_sad_module(target, self.base_dir)
+        if sad_path is not None:
+            if sad_path in self._modules:
+                env.define(target, self._modules[sad_path])
+                return
+            exports: dict = {}
+            self._modules[sad_path] = exports  # يكسر الاستيراد الدائري
+            module_env = Env(self.globals)
+            old = self.base_dir
+            self.base_dir = os.path.dirname(sad_path)
+            try:
+                with open(sad_path, encoding="utf-8") as fh:
+                    self.exec_block(Parser(tokenize(fh.read())).parse(), module_env)
+            finally:
+                self.base_dir = old
+            exports.update(module_env.values)
+            env.define(target, exports)
+            return
         path = target if os.path.isabs(target) else os.path.join(self.base_dir, target)
         if not os.path.exists(path) and not path.endswith(".sad"):
             path += ".sad"
@@ -940,7 +991,7 @@ def run_source(source: str, out=None) -> Interpreter:
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("--version", "-v", "الإصدار"):
-        print("لغة الصاد 0.3.0")
+        print("لغة الصاد 0.4.0")
         return 0
     if argv and argv[0] in ("run", "شغّل", "شغل"):
         argv = argv[1:]
@@ -1005,23 +1056,62 @@ def main(argv=None) -> int:
             fh.write('اطبع("مرحباً من لغة الصاد!")\n')
         print(f"تم إنشاء مشروع {argv[1]}")
         return 0
+    elif argv and argv[0] in ("جمّع", "جمع", "compile-bytecode") and len(argv) > 1:
+        try:
+            from .vm import compile_file
+            print(f"تم إنشاء {compile_file(argv[1], argv[2] if len(argv) > 2 else None)}")
+            return 0
+        except (SadError, OSError) as exc:
+            print(exc, file=sys.stderr)
+            return 1
+    elif argv and argv[0] in ("شغّل-بايت", "شغل-بايت", "--sadbc") and len(argv) > 1:
+        try:
+            from .vm import run_sadbc
+            run_sadbc(argv[1])
+            return 0
+        except Exception as exc:
+            print(exc, file=sys.stderr)
+            return 1
+    elif argv and argv[0] in ("فكك", "فكّك", "--dis") and len(argv) > 1:
+        try:
+            from .vm import compile_bytecode, disassemble, loads_bytecode
+            if argv[1].endswith(".sadbc"):
+                with open(argv[1], "rb") as fh:
+                    code = loads_bytecode(fh.read())
+            else:
+                with open(argv[1], encoding="utf-8") as fh:
+                    code = compile_bytecode(fh.read())
+            print(disassemble(code))
+            return 0
+        except (SadError, OSError) as exc:
+            print(exc, file=sys.stderr)
+            return 1
     interp = Interpreter(base_dir=os.path.dirname(os.path.abspath(argv[-1])) if argv else None)
     try:
         if argv and argv[0] in ("-h", "--help", "مساعدة"):
-            print("لغة الصاد — الاستخدام: python -m alsad [--سريع|--أصلي|--أصلي-محسّن] ملف.sad | --js ملف.sad | --html ملف.sad   أو بدون ملف للوضع التفاعلي")
+            print("لغة الصاد — الاستخدام: python -m alsad [--سريع|--بايت|--أصلي] ملف.sad | جمّع ملف.sad | شغّل-بايت ملف.sadbc | فكك ملف.sad | --js ملف.sad | --html ملف.sad   أو بدون ملف للوضع التفاعلي")
             return 0
         fast = any(a in ("--fast", "--سريع", "-س") for a in argv)
+        bytecode = any(a in ("--bytecode", "--بايت", "-ب") for a in argv)
         pgo = any(a in ("--pgo", "--أصلي-محسّن") for a in argv)
         native = pgo or any(a in ("--native", "--أصلي", "-أ") for a in argv)
         no_memo = any(a in ("--no-memo", "--بلا-تذكير") for a in argv)
         argv = [a for a in argv if a not in ("--fast", "--سريع", "-س", "--native", "--أصلي", "-أ",
-                                              "--pgo", "--أصلي-محسّن", "--no-memo", "--بلا-تذكير")]
+                                              "--pgo", "--أصلي-محسّن", "--no-memo", "--بلا-تذكير",
+                                              "--bytecode", "--بايت", "-ب")]
         if argv:
             with open(argv[0], encoding="utf-8") as fh:
                 source = fh.read()
             if native:
                 from .cpp import run_native
                 return run_native(source, memo=not no_memo, pgo=pgo)
+            elif bytecode:
+                from .vm import VM, VMThrow
+                try:
+                    VM(base_dir=os.path.dirname(os.path.abspath(argv[0]))).run_source(source)
+                except VMThrow as thrown:
+                    print(f"خطأ غير مُمسك: {display(thrown.value)}", file=sys.stderr)
+                    return 1
             elif fast:
                 from .compiler import run_fast
                 run_fast(source, base_dir=os.path.dirname(os.path.abspath(argv[0])))

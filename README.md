@@ -1,9 +1,11 @@
 # لغة الصاد (Al-Sad)
 
 لغة برمجة **عربية سهلة وقوية**: كلمات مفتاحية بالعربية، أرقام عربية (٠١٢٣)،
-ورسائل خطأ بالعربية. أربعة أوضاع تنفيذ: مفسّر، ووضع سريع يحوّل إلى Python،
+ورسائل خطأ بالعربية. خمسة أوضاع تنفيذ: مفسّر، ووضع سريع يحوّل إلى Python،
+ومترجم **بايت‌كود** خاص بالصاد مع آلة افتراضية وملفات `.sadbc`،
 ووضع **أصلي** يحوّل إلى C++ ويجمّع ملفاً تنفيذياً بسرعة تقارب C++ نفسها،
 ووضع **ويب** يحوّل إلى JavaScript ويولّد صفحات HTML/CSS تعمل في المتصفح.
+ومكتبة قياسية واسعة **مكتوبة بلغة الصاد نفسها** في `alsad/مكتبة/`.
 بدون أي مكتبات خارجية (الوضع الأصلي يحتاج g++).
 
 > ص — أول حرف من «صادق» و«سهل» في الكتابة. اكتب كودك بلغتك.
@@ -37,6 +39,10 @@ cd alsad-lang
 python3 -m alsad examples/hello.sad
 python3 -m alsad examples/fibonacci.sad
 python3 -m alsad --سريع examples/fibonacci.sad   # الوضع السريع
+python3 -m alsad --بايت examples/stdlib.sad      # آلة الصاد الافتراضية
+python3 -m alsad جمّع examples/hello.sad         # إنشاء hello.sadbc
+python3 -m alsad شغّل-بايت examples/hello.sadbc  # تشغيل البايت‌كود
+python3 -m alsad فكك examples/hello.sad          # عرض تعليمات البايت‌كود
 python3 -m alsad --أصلي examples/native.sad      # الوضع الأصلي C++ (يحتاج g++)
 python3 -m alsad --html examples/web_app.sad    # صفحة ويب HTML + JavaScript
 python3 -m alsad --js examples/web_app.sad app.js
@@ -101,6 +107,24 @@ python3 -m alsad            # الوضع التفاعلي
 `إحصاء`، `نمط` (تعبيرات نمطية)، `تشفير` (SHA-256/Base64)، `نظام`، `جيبسون`، `ويب`، `ملفات`.
 أمثلة جاهزة: `examples/modules/` و`examples/json.sad` و`examples/file.sad` و`examples/web.sad`.
 
+### مكتبات مكتوبة بلغة الصاد نفسها (`alsad/مكتبة/*.sad`)
+
+```sad
+استورد هياكل_بيانات
+استورد خوارزميات
+عرّف شجرة = هياكل_بيانات.شجرة_بحث()
+لكل قيمة في [5، 2، 8، 1] { شجرة.أدخل(قيمة) }
+اطبع(شجرة.مرتبة()، خوارزميات.فرز_سريع([3، 1، 2]))
+```
+
+11 وحدة `.sad` تعمل في المفسّر والوضع السريع والبايت‌كود والويب:
+`هياكل_بيانات` (مكدس/طابور/قائمة مرتبطة/شجرة بحث/كومة/مجموعة/رسم بياني)،
+`خوارزميات` (بحث وفرز وأوليات ومسافة تعديل)، `حسابات_متقدمة` (إحصاء ومصفوفات
+وعدد مركب وكسر)، `كلمات` (نصوص وقيصر وأرقام عربية)، `بيانات` (JSON/CSV/جدول)،
+`صفحات` (HTML آمن وURL)، `اختبار`، `تواريخ`، `مال`، `تعلم_آلة`
+(انحدار خطي/kNN/k-means)، `مولدات` (عشوائي حتمي ببذرة).
+الفهرس الكامل في `alsad/مكتبة/README.md` ومثال شامل في `examples/stdlib.sad`.
+
 ## واجهة سطر الأوامر
 
 ```bash
@@ -112,10 +136,37 @@ python3 -m alsad ترجم examples/native.sad   # طباعة كود C++ المو
 python3 -m alsad check examples/hello.sad  # فحص الصياغة والأنواع (أو: افحص)
 python3 -m alsad new مشروعي                # إنشاء مشروع جديد (أو: جديد)
 python3 -m alsad --أصلي-محسّن examples/native.sad # أصلي + PGO (يشغّل البرنامج مرتين)
+python3 -m alsad --بايت examples/stdlib.sad        # بايت‌كود + آلة افتراضية
+python3 -m alsad جمّع examples/hello.sad           # تجميع إلى hello.sadbc
+python3 -m alsad شغّل-بايت examples/hello.sadbc    # تشغيل ملف .sadbc
+python3 -m alsad فكك examples/hello.sad            # تفكيك البايت‌كود
 python3 -m alsad --js examples/web_app.sad app.js  # الصاد ← JavaScript
 python3 -m alsad --html examples/web_app.sad       # صفحة HTML كاملة
 python3 -m alsad --version
 ```
+
+## مترجم البايت‌كود والآلة الافتراضية (.sadbc)
+
+للصاد مترجمها الخاص: `alsad/vm.py` يحوّل الكود إلى تعليمات بايت‌كود
+(مكدس، خانات محلية سريعة، خلايا للإغلاقات، معالجات أخطاء) وتنفّذها آلة
+افتراضية مستقلة — دون تحويل البرنامج إلى Python. صيغة `.sadbc` ثنائية
+خاصة: ترويسة `SADBC` + بصمة SHA-256 للتحقق من سلامة الملف + ثوابت
+وتعليمات مرمّزة، وتدعم الدوال المتداخلة والأصناف والوراثة و`حاول/امسك/أخيراً`
+والأنواع المعلنة والثوابت وغير_متزامنة واستيراد مكتبات الصاد.
+
+```bash
+python3 -m alsad جمّع examples/stdlib.sad stdlib.sadbc
+python3 -m alsad شغّل-بايت stdlib.sadbc
+python3 -m alsad فكك stdlib.sadbc
+PYTHONPATH=. python3 benchmarks/bench_vm.py
+```
+
+قياس فعلي (الأفضل من 3): فيبوناتشي(22) — مفسّر 339.9ms، بايت‌كود VM
+‏199.9ms (أسرع 1.70 مرة)، وضع سريع Python ‏3.5ms. مجموع حلقة 1..200000 —
+مفسّر 376.4ms، VM ‏385.7ms (متعادل تقريباً لاعتمادها على متغيرات عامة)،
+وداخل دالة VM ‏341.5ms مقابل مفسّر 367.8ms. بصراحة: الآلة الافتراضية
+مكتوبة بـ Python فلا تنافس الوضع السريع، لكنها محرك تنفيذ مستقل للصاد
+وملفات `.sadbc` قابلة للتوزيع والتحقق.
 
 ## الأداء (Benchmark) — أرقام حقيقية
 
@@ -159,7 +210,7 @@ PYTHONPATH=. python3 benchmarks/bench.py
 ## الاختبارات
 
 ```bash
-python3 -m unittest discover -s tests -v   # 73 اختباراً
+python3 -m unittest discover -s tests -v   # 91 اختباراً
 ```
 
 ## البنية
@@ -171,6 +222,8 @@ alsad/cpp.py       المترجم الأصلي: الصاد ← C++17 ← ملف 
 alsad/checker.py   فاحص الأنواع الثابت
 alsad/web.py       الويب: الصاد ← JavaScript + توليد HTML/CSS + DOM
 alsad/server.py    خادم ويب مدمج (مسارات + JSON + ملفات ثابتة)
+alsad/vm.py        مترجم بايت‌كود + آلة افتراضية + صيغة .sadbc
+alsad/مكتبة/       11 مكتبة قياسية مكتوبة بلغة الصاد (.sad)
 alsad/__main__.py  نقطة التشغيل: python -m alsad
 examples/          أمثلة: hello, fibonacci, fizzbuzz, lists
 tests/             اختبارات unittest

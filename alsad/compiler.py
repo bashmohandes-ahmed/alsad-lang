@@ -13,7 +13,8 @@ import statistics
 import time
 from types import SimpleNamespace
 
-from .core import Parser, check_type, display, make_stdlib, tokenize, type_name
+from .core import (Parser, check_type, display, find_sad_module, make_stdlib,
+                   sad_module_exports, tokenize, type_name)
 
 BUILTIN_NAMES = {
     "اطبع", "طول", "نص", "رقم", "نوع", "أضف", "أدخل", "ادخل", "مفاتيح", "قيم",
@@ -83,6 +84,7 @@ class Compiler:
         self.lines: list[str] = []
         self.base_dir = base_dir or os.getcwd()
         self._imported: set[str] = set()
+        self._module_counter = 0
         self.has_await = False
         self.ret_types: list = []
 
@@ -111,6 +113,27 @@ class Compiler:
             target = stmt[2]
             if target in STDLIB:
                 self.emit(indent, f"{target} = _مكتبة({target!r})")
+                return
+            sad_path = find_sad_module(target, self.base_dir)
+            if sad_path is not None:
+                if sad_path in self._imported:
+                    return
+                self._imported.add(sad_path)
+                with open(sad_path, encoding="utf-8") as fh:
+                    body = Parser(tokenize(fh.read())).parse()
+                exports = sad_module_exports(body)
+                self._module_counter += 1
+                builder = f"_بناء_وحدة_{self._module_counter}"
+                self.emit(indent, f"def {builder}():")
+                sub = Compiler(base_dir=os.path.dirname(sad_path))
+                sub._imported = self._imported
+                sub._module_counter = self._module_counter
+                sub.block(body, indent + 1)
+                self._module_counter = sub._module_counter
+                self.lines.extend(sub.lines)
+                pairs = ", ".join(f"{name!r}: {name}" for name in exports)
+                self.emit(indent + 1, f"return _وحدة({{{pairs}}})")
+                self.emit(indent, f"{target} = {builder}()")
                 return
             path = target if os.path.isabs(target) else os.path.join(self.base_dir, target)
             if not os.path.exists(path) and not path.endswith(".sad"):
@@ -241,6 +264,7 @@ def compile_source(source: str, base_dir=None) -> str:
 def run_fast(source: str, out=None, input_fn=input, base_dir=None) -> dict:
     namespace = runtime_namespace(out=out, input_fn=input_fn)
     namespace["_مكتبة"] = lambda name: STDLIB[name]
+    namespace["_وحدة"] = lambda d: SimpleNamespace(**d)
     code = compile(compile_source(source, base_dir=base_dir), "<alsad>", "exec")
     exec(code, namespace)  # noqa: S102 - executing the user's own Al-Sad program
     return namespace

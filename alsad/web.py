@@ -14,7 +14,7 @@ import html
 import json
 import os
 
-from .core import Parser, SadError, tokenize
+from .core import Parser, SadError, find_sad_module, sad_module_exports, tokenize
 
 JS_KEYWORDS = {
     "break", "case", "catch", "class", "const", "continue", "debugger",
@@ -242,6 +242,7 @@ class JsTranspiler:
         self._imported: set[str] = set()
         self.scopes: list[set[str]] = [set()]
         self.user_names: set[str] = set()
+        self.module_classes: set[tuple[str, str]] = set()
         self.ret_types: list = []
         self.has_await = False
 
@@ -274,6 +275,32 @@ class JsTranspiler:
             if target in STDLIB_NAMES:
                 self.scopes[-1].add(target)
                 self.emit(indent, f"const {sanitize(target)} = sad_std_{target};")
+                return
+            sad_path = find_sad_module(target, self.base_dir)
+            if sad_path is not None:
+                if sad_path in self._imported:
+                    return
+                self._imported.add(sad_path)
+                with open(sad_path, encoding="utf-8") as fh:
+                    body = Parser(tokenize(fh.read())).parse()
+                for sub in body:
+                    if sub[0] in ("func", "class"):
+                        self.user_names.add(sub[2])
+                    if sub[0] == "class":
+                        self.class_names.add(sub[2])
+                        self.module_classes.add((target, sub[2]))
+                exports = sad_module_exports(body)
+                self.scopes[-1].add(target)
+                self.emit(indent, f"const {sanitize(target)} = (() => {{")
+                saved = self.base_dir
+                self.base_dir = os.path.dirname(sad_path)
+                self.scopes.append(set())
+                self.block(body, indent + 1)
+                self.scopes.pop()
+                self.base_dir = saved
+                pairs = ", ".join(f"{sanitize(n)}: {sanitize(n)}" for n in exports)
+                self.emit(indent + 1, f"return {{{pairs}}};")
+                self.emit(indent, "})();")
                 return
             path = target if os.path.isabs(target) else os.path.join(self.base_dir, target)
             if not os.path.exists(path) and not path.endswith(".sad"):
@@ -441,6 +468,9 @@ class JsTranspiler:
         if kind == "call":
             callee = expr[2]
             args = ", ".join(self.expr(a) for a in expr[3])
+            if callee[0] == "attr" and callee[2][0] == "var" and \
+                    (callee[2][2], callee[3]) in getattr(self, "module_classes", set()):
+                return f"new {self.expr(callee)}({args})"
             if callee[0] == "var" and callee[2] in self.user_names:
                 # صنف؟ نميّز: الأصناف تُستدعى بـ new في JS
                 if callee[2] in getattr(self, "class_names", set()):
