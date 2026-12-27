@@ -64,7 +64,7 @@ def runtime_namespace(out=None, input_fn=input):
         "صفي": lambda fn, lst: [x for x in lst if fn(x)],
         "اختزل": lambda fn, lst, start=None: __import__("functools").reduce(fn, lst, start) if start is not None else __import__("functools").reduce(fn, lst),
         "متوسط": statistics.mean, "وسيط": statistics.median,
-        "احذف": lambda lst, i: lst.pop(i), "أدخل_عند": lambda lst, i, x: lst.insert(i, x),
+        "احذف": lambda c, i: c.pop(i), "أدخل_عند": lambda lst, i, x: lst.insert(i, x),
         "نسخ": lambda x: list(x) if isinstance(x, list) else dict(x),
         "فريد": lambda lst: list(dict.fromkeys(lst)),
         "كلها": lambda lst: all(lst), "بعضها": lambda lst: any(lst),

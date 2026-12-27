@@ -147,7 +147,7 @@ const sad_b_اختزل = (fn, lst, start) => start === undefined ? lst.reduce(fn
 const sad_b_متوسط = (lst) => sad_b_مجموع(lst) / lst.length;
 const sad_b_وسيط = (lst) => { const s = sad_b_رتب(lst), m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-const sad_b_احذف = (lst, i) => lst.splice(i < 0 ? i + lst.length : i, 1)[0];
+const sad_b_احذف = (c, i) => { if (Array.isArray(c)) return c.splice(i < 0 ? i + c.length : i, 1)[0]; const v = c[i]; delete c[i]; return v; };
 const sad_b_أدخل_عند = (lst, i, x) => { lst.splice(i, 0, x); };
 const sad_b_نسخ = (x) => Array.isArray(x) ? [...x] : {...x};
 const sad_b_فريد = (lst) => [...new Set(lst)];

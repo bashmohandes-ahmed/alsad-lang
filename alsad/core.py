@@ -693,7 +693,7 @@ class Interpreter:
             "صفي": lambda fn, lst: [x for x in lst if self.call_value(fn, [x], None)],
             "اختزل": self._reduce,
             "متوسط": statistics.mean, "وسيط": statistics.median,
-            "احذف": lambda lst, i: lst.pop(i), "أدخل_عند": lambda lst, i, x: lst.insert(i, x),
+            "احذف": lambda c, i: c.pop(i), "أدخل_عند": lambda lst, i, x: lst.insert(i, x),
             "نسخ": lambda x: list(x) if isinstance(x, list) else dict(x),
             "فريد": lambda lst: list(dict.fromkeys(lst)),
             "كلها": lambda lst: all(lst), "بعضها": lambda lst: any(lst),
