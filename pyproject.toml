@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "alsad-lang"
+version = "0.1.0"
+description = "لغة الصاد — a small, easy Arabic programming language with a zero-dependency Python interpreter"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Ahmed Farag" }]
+
+[project.scripts]
+alsad = "alsad.core:main"
+
+[tool.setuptools]
+packages = ["alsad"]
