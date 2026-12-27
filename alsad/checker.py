@@ -120,6 +120,8 @@ class Checker:
             actual = self.expr(stmt[2]) if stmt[2] else "فارغ"
             if ret_type and not _compatible(ret_type, actual):
                 self.error(line, f"الدالة ترجع {actual} لكن المعلن {ret_type}")
+        elif kind == "greeting":
+            pass
         elif kind == "throw":
             self.expr(stmt[2])
         elif kind == "import":

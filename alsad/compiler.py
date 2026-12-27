@@ -159,6 +159,8 @@ class Compiler:
                 self.emit(indent + 1, "pass")
             for method in stmt[4]:
                 self.method(method, indent + 1)
+        elif kind == "greeting":
+            self.emit(indent, "اطبع('وعليكم السلام ورحمة الله وبركاته')" if stmt[2] else "اطبع('وعليكم السلام')")
         elif kind == "throw":
             self.emit(indent, f"raise Exception({self.expr(stmt[2])})")
         elif kind == "assign":

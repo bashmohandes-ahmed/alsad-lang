@@ -333,6 +333,9 @@ class JsTranspiler:
             for method in stmt[4]:
                 self.method(method, indent + 1, has_base=bool(stmt[3]))
             self.emit(indent, "}")
+        elif kind == "greeting":
+            reply = "وعليكم السلام ورحمة الله وبركاته" if stmt[2] else "وعليكم السلام"
+            self.emit(indent, f"sad_b_اطبع({reply!r});".replace("'", '"'))
         elif kind == "throw":
             self.emit(indent, f"throw new Error(sad_display({self.expr(stmt[2])}));")
         elif kind == "assign":

@@ -312,6 +312,11 @@ class Compiler:
                 self.expr(target[3])
                 self.expr(stmt[3])
                 self.emit("STORE_INDEX")
+        elif kind == "greeting":
+            self.load_var("اطبع")
+            self.emit("LOAD_CONST", self.code.add_const("وعليكم السلام ورحمة الله وبركاته" if stmt[2] else "وعليكم السلام"))
+            self.emit("CALL", 1)
+            self.emit("POP")
         elif kind == "expr":
             self.expr(stmt[2])
             self.emit("POP")

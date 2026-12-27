@@ -796,6 +796,8 @@ class CppTranspiler:
             self.emit(indent, "}")
             for s in stmt[5]:  # أخيراً: تُنفذ بعدها (تقريب آمن بلا قفزات)
                 self.stmt(s, indent)
+        elif kind == "greeting":
+            self.emit(indent, 'sad_print(string("وعليكم السلام ورحمة الله وبركاته"));' if stmt[2] else 'sad_print(string("وعليكم السلام"));')
         elif kind == "throw":
             self.emit(indent, f"throw runtime_error(sad_str({self.expr(stmt[2])}));")
         elif kind == "return":

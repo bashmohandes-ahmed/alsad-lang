@@ -188,6 +188,18 @@ class Parser:
 
     def statement(self):
         tok = self.cur
+        if (tok.type == "IDENT" and tok.value == "السلام"
+                and self.pos + 1 < len(self.tokens)
+                and self.tokens[self.pos + 1].type == "IDENT"
+                and self.tokens[self.pos + 1].value == "عليكم"):
+            self.advance(); self.advance()
+            full = False
+            words = [t.value for t in self.tokens[self.pos:self.pos + 3]]
+            if words == ["ورحمة", "الله", "وبركاته"]:
+                self.pos += 3
+                full = True
+            self.match("!")
+            return ("greeting", tok.line, full)
         if tok.type in ("LET", "CONST"):
             self.advance()
             name = self.expect("IDENT", "توقعت اسم متغير بعد عرّف").value
@@ -786,6 +798,8 @@ class Interpreter:
                     raise SadError(f"{stmt[3]} ليس صنفاً", line)
             methods = {m[2]: SadFunction(m[2], m[3], m[4], env, m[5], m[6]) for m in stmt[4]}
             env.define(stmt[2], SadClass(stmt[2], base, methods, env))
+        elif kind == "greeting":
+            self.out("وعليكم السلام ورحمة الله وبركاته" if stmt[2] else "وعليكم السلام")
         elif kind == "throw":
             raise SadThrow(self.eval(stmt[2], env), line)
         elif kind == "expr":
@@ -991,7 +1005,7 @@ def run_source(source: str, out=None) -> Interpreter:
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("--version", "-v", "الإصدار"):
-        print("لغة الصاد 0.4.0")
+        print("لغة الصاد 0.5.0")
         return 0
     if argv and argv[0] in ("run", "شغّل", "شغل"):
         argv = argv[1:]
