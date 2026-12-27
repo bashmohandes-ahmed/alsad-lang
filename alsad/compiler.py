@@ -4,14 +4,16 @@
 """
 from __future__ import annotations
 
-import json
+import asyncio
 import math
 import os
 import random
+import re
+import statistics
 import time
-import urllib.request
+from types import SimpleNamespace
 
-from .core import Parser, display, tokenize
+from .core import Parser, check_type, display, make_stdlib, tokenize, type_name
 
 BUILTIN_NAMES = {
     "اطبع", "طول", "نص", "رقم", "نوع", "أضف", "أدخل", "ادخل", "مفاتيح", "قيم",
@@ -33,8 +35,7 @@ def runtime_namespace(out=None, input_fn=input):
         "اطبع": lambda *a: emit(" ".join(display(x) for x in a)),
         "طول": len, "نص": display,
         "رقم": lambda x: float(x) if "." in str(x) else int(x),
-        "نوع": lambda x: {bool: "منطقي", int: "رقم", float: "رقم", str: "نص",
-                           list: "قائمة", dict: "قاموس", type(None): "فارغ"}.get(type(x), "دالة"),
+        "نوع": lambda x: "مهمة" if asyncio.iscoroutine(x) else (type_name(x) if isinstance(x, (bool, int, float, str, list, dict, type(None))) else type(x).__name__),
         "أضف": lambda lst, x: lst.append(x),
         "أدخل": lambda prompt="": input_fn(str(prompt)),
         "ادخل": lambda prompt="": input_fn(str(prompt)),
@@ -53,28 +54,28 @@ def runtime_namespace(out=None, input_fn=input):
         "رتب": lambda lst: sorted(lst), "اعكس": lambda lst: list(reversed(lst)),
         "مجموع": sum, "أكبر": max, "أصغر": min,
         "مدى": lambda a, b=None: list(range(a)) if b is None else list(range(a, b)),
+        "_تحقق_نوع": check_type,
+        "تأكد": lambda cond, message="فشل التأكد": (_ for _ in ()).throw(Exception(str(message))) if not cond else True,
+        "قالب": lambda tpl, data: re.sub(r"\{(\w+)\}", lambda m: display(data.get(m.group(1), "")), str(tpl)),
+        "طبق": lambda fn, lst: [fn(x) for x in lst],
+        "صفّي": lambda fn, lst: [x for x in lst if fn(x)],
+        "صفي": lambda fn, lst: [x for x in lst if fn(x)],
+        "اختزل": lambda fn, lst, start=None: __import__("functools").reduce(fn, lst, start) if start is not None else __import__("functools").reduce(fn, lst),
+        "متوسط": statistics.mean, "وسيط": statistics.median,
+        "احذف": lambda lst, i: lst.pop(i), "أدخل_عند": lambda lst, i, x: lst.insert(i, x),
+        "نسخ": lambda x: list(x) if isinstance(x, list) else dict(x),
+        "فريد": lambda lst: list(dict.fromkeys(lst)),
+        "كلها": lambda lst: all(lst), "بعضها": lambda lst: any(lst),
+        "عدّ": lambda lst, x: lst.count(x), "موضع": lambda lst, x: lst.index(x),
+        "قص": lambda s: str(s).strip(), "عكس_نص": lambda s: str(s)[::-1],
+        "نام": time.sleep, "الآن": time.time,
         "اقرأ_ملف": lambda path: open(path, encoding="utf-8").read(),
         "اكتب_ملف": lambda path, text: open(path, "w", encoding="utf-8").write(str(text)),
         "أضف_لملف": lambda path, text: open(path, "a", encoding="utf-8").write(str(text)),
     }
 
 
-STDLIB = {
-    "رياضيات": {"جذر": math.sqrt, "مطلق": abs, "تقريب": round, "أرضية": math.floor,
-                "سقف": math.ceil, "جيب": math.sin, "جيب_تمام": math.cos, "ط": math.pi},
-    "نصوص": {"كبير": lambda s: str(s).upper(), "صغير": lambda s: str(s).lower(),
-             "قسم": lambda s, sep=None: str(s).split(sep) if sep else str(s).split(),
-             "اجمع": lambda sep, lst: str(sep).join(display(x) for x in lst)},
-    "قوائم": {"رتب": lambda lst: sorted(lst), "اعكس": lambda lst: list(reversed(lst)),
-              "مجموع": sum, "أكبر": max, "أصغر": min},
-    "وقت": {"الآن": time.time, "نام": time.sleep},
-    "جيبسون": {"حلل": json.loads, "نص": lambda obj: json.dumps(obj, ensure_ascii=False)},
-    "json": {"حلل": json.loads, "نص": lambda obj: json.dumps(obj, ensure_ascii=False)},
-    "ويب": {"اجلب": lambda url: urllib.request.urlopen(url, timeout=15).read().decode("utf-8", "replace")},
-    "ملفات": {"اقرأ": lambda path: open(path, encoding="utf-8").read(),
-              "اكتب": lambda path, text: open(path, "w", encoding="utf-8").write(str(text)),
-              "يوجد": os.path.exists},
-}
+STDLIB = {name: SimpleNamespace(**lib) for name, lib in make_stdlib().items()}
 
 
 class Compiler:
@@ -82,10 +83,17 @@ class Compiler:
         self.lines: list[str] = []
         self.base_dir = base_dir or os.getcwd()
         self._imported: set[str] = set()
+        self.has_await = False
+        self.ret_types: list = []
 
     def compile(self, source: str) -> str:
         self.block(Parser(tokenize(source)).parse(), 0)
-        return "\n".join(self.lines) + "\n"
+        body = "\n".join(self.lines) + "\n"
+        if self.has_await:
+            indented = "\n".join("    " + ln if ln.strip() else ln for ln in body.splitlines())
+            body = ("async def _رئيسي_صاد():\n" + indented +
+                    "\nimport asyncio as _asyncio\n_asyncio.run(_رئيسي_صاد())\n")
+        return body
 
     def emit(self, indent, text):
         self.lines.append("    " * indent + text)
@@ -117,7 +125,19 @@ class Compiler:
                 sub.block(Parser(tokenize(fh.read())).parse(), indent)
                 self.lines.extend(sub.lines)
         elif kind == "let":
-            self.emit(indent, f"{stmt[2]} = {self.expr(stmt[3])}")
+            value = self.expr(stmt[3])
+            if stmt[4]:
+                value = f"_تحقق_نوع({value}, {stmt[4]!r}, {stmt[1]}, {stmt[2]!r})"
+            self.emit(indent, f"{stmt[2]} = {value}")
+        elif kind == "class":
+            base = f"({stmt[3]})" if stmt[3] else ""
+            self.emit(indent, f"class {stmt[2]}{base}:")
+            if not stmt[4]:
+                self.emit(indent + 1, "pass")
+            for method in stmt[4]:
+                self.method(method, indent + 1)
+        elif kind == "throw":
+            self.emit(indent, f"raise Exception({self.expr(stmt[2])})")
         elif kind == "assign":
             self.emit(indent, f"{self.expr(stmt[2])} = {self.expr(stmt[3])}")
         elif kind == "expr":
@@ -140,23 +160,51 @@ class Compiler:
         elif kind == "try":
             self.emit(indent, "try:")
             self.block(stmt[2], indent + 1)
-            self.emit(indent, "except Exception as _خطأ_داخلي:")
-            self.emit(indent + 1, f"{stmt[3]} = str(_خطأ_داخلي)")
-            self.block(stmt[4], indent + 1)
+            if stmt[4]:
+                self.emit(indent, "except Exception as _خطأ_داخلي:")
+                self.emit(indent + 1, f"{stmt[3]} = _خطأ_داخلي.args[0] if _خطأ_داخلي.args else str(_خطأ_داخلي)")
+                self.block(stmt[4], indent + 1)
+            if stmt[5]:
+                self.emit(indent, "finally:")
+                self.block(stmt[5], indent + 1)
         elif kind == "func":
-            self.emit(indent, f"def {stmt[2]}({', '.join(stmt[3])}):")
-            self.block(stmt[4], indent + 1)
+            self.function(stmt, indent)
         elif kind == "return":
-            self.emit(indent, f"return {self.expr(stmt[2]) if stmt[2] else 'None'}")
+            value = self.expr(stmt[2]) if stmt[2] else "None"
+            ret = self.ret_types[-1] if self.ret_types else None
+            if ret:
+                value = f"_تحقق_نوع({value}, {ret!r}, {stmt[1]}, 'النتيجة')"
+            self.emit(indent, f"return {value}")
         elif kind in ("break", "continue"):
             self.emit(indent, kind)
+
+    def function(self, stmt, indent, name=None, params=None):
+        params = stmt[3] if params is None else params
+        prefix = "async def" if stmt[6] else "def"
+        self.emit(indent, f"{prefix} {name or stmt[2]}({', '.join(p for p, _ in params)}):")
+        for pname, ptype in params:
+            if ptype and pname != "self":
+                self.emit(indent + 1, f"_تحقق_نوع({pname}, {ptype!r}, {stmt[1]}, {pname!r})")
+        self.ret_types.append(stmt[5])
+        self.block(stmt[4], indent + 1)
+        self.ret_types.pop()
+
+    def method(self, stmt, indent):
+        name = "__init__" if stmt[2] in ("إنشاء", "انشاء") else stmt[2]
+        params = [("self" if p == "هذا" else p, t) for p, t in stmt[3]]
+        self.function(stmt, indent, name=name, params=params)
 
     def expr(self, expr) -> str:
         kind = expr[0]
         if kind == "lit":
             return repr(expr[2])
         if kind == "var":
-            return expr[2]
+            return "self" if expr[2] == "هذا" else expr[2]
+        if kind == "attr":
+            return f"{self.expr(expr[2])}.{expr[3]}"
+        if kind == "await":
+            self.has_await = True
+            return f"(await {self.expr(expr[2])})"
         if kind == "list":
             return "[" + ", ".join(self.expr(x) for x in expr[2]) + "]"
         if kind == "dict":
@@ -173,6 +221,13 @@ class Compiler:
             return f"{self.expr(expr[2])}({', '.join(self.expr(a) for a in expr[3])})"
         if kind == "bin":
             op = expr[2]
+            if expr[3][0] == "lit" and expr[4][0] == "lit" and op in ("+", "-", "*", "**"):
+                try:
+                    folded = {"+" : lambda a, b: a + b, "-": lambda a, b: a - b,
+                              "*": lambda a, b: a * b, "**": lambda a, b: a ** b}[op](expr[3][2], expr[4][2])
+                    return repr(folded)
+                except Exception:
+                    pass
             if op == "/":
                 return f"({self.expr(expr[3])} / {self.expr(expr[4])})"
             return f"({self.expr(expr[3])} {op} {self.expr(expr[4])})"

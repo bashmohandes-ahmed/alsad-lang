@@ -4,10 +4,15 @@ Zero-dependency tree-walking interpreter written in Python.
 """
 from __future__ import annotations
 
+import base64
+import datetime
+import hashlib
 import json
 import math
 import os
 import random
+import re
+import statistics
 import sys
 import time
 import urllib.request
@@ -28,6 +33,13 @@ KEYWORDS = {
     "صحيح": "TRUE", "خطأ": "FALSE", "فارغ": "NONE",
     "و": "AND", "أو": "OR", "او": "OR", "ليس": "NOT",
     "لكل": "FOREACH", "في": "IN", "حاول": "TRY", "امسك": "CATCH", "استورد": "IMPORT",
+    "صنف": "CLASS", "كلاس": "CLASS", "class": "CLASS",
+    "يرث": "EXTENDS", "extends": "EXTENDS",
+    "غير_متزامنة": "ASYNC", "غير_متزامن": "ASYNC", "async": "ASYNC",
+    "انتظر": "AWAIT", "await": "AWAIT",
+    "ارمِ": "THROW", "ارمي": "THROW", "throw": "THROW",
+    "أخيراً": "FINALLY", "اخيراً": "FINALLY", "أخيرا": "FINALLY", "finally": "FINALLY",
+    "ثابت": "CONST", "const": "CONST",
 }
 ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
@@ -90,7 +102,7 @@ def tokenize(source: str) -> list[Token]:
             word = source[start:i]
             tokens.append(Token(KEYWORDS.get(word, "IDENT"), word, line)); continue
         two = source[i:i+2]
-        if two in ("==", "!=", "<=", ">=", "**"):
+        if two in ("==", "!=", "<=", ">=", "**", "+=", "-=", "*=", "/="):
             tokens.append(Token(two, two, line)); i += 2; continue
         if ch in "+-*/%=<>(){}[],;:!.":
             tokens.append(Token(ch, ch, line)); i += 1; continue
@@ -154,13 +166,56 @@ class Parser:
         self.expect("}", "توقعت } لإغلاق الكتلة")
         return body
 
+    def optional_type(self):
+        if self.match(":"):
+            return self.expect("IDENT", "توقعت اسم نوع بعد :").value
+        return None
+
+    def parse_function(self, is_async=False):
+        tok = self.expect("FUNC", "توقعت دالة")
+        name = self.expect("IDENT", "توقعت اسم دالة").value
+        self.expect("(", "توقعت (")
+        params = []
+        if self.cur.type != ")":
+            while True:
+                pname = self.expect("IDENT", "توقعت اسم معامل").value
+                params.append((pname, self.optional_type()))
+                if not self.match(","):
+                    break
+        self.expect(")", "توقعت )")
+        ret_type = self.optional_type()
+        return ("func", tok.line, name, params, self.block(), ret_type, is_async)
+
     def statement(self):
         tok = self.cur
-        if tok.type == "LET":
+        if tok.type in ("LET", "CONST"):
             self.advance()
             name = self.expect("IDENT", "توقعت اسم متغير بعد عرّف").value
+            type_name = self.optional_type()
             self.expect("=", "توقعت = بعد اسم المتغير")
-            return ("let", tok.line, name, self.expression())
+            return ("let", tok.line, name, self.expression(), type_name, tok.type == "CONST")
+        if tok.type == "CLASS":
+            self.advance()
+            name = self.expect("IDENT", "توقعت اسم صنف").value
+            base = None
+            if self.match("EXTENDS"):
+                base = self.expect("IDENT", "توقعت اسم الصنف الأب بعد يرث").value
+            self.skip_separators()
+            self.expect("{", "توقعت { لبدء الصنف")
+            methods = []
+            self.skip_separators()
+            while self.cur.type != "}":
+                is_async = bool(self.match("ASYNC"))
+                methods.append(self.parse_function(is_async))
+                self.skip_separators()
+            self.expect("}", "توقعت } لإغلاق الصنف")
+            return ("class", tok.line, name, base, methods)
+        if tok.type == "ASYNC":
+            self.advance()
+            return self.parse_function(is_async=True)
+        if tok.type == "THROW":
+            self.advance()
+            return ("throw", tok.line, self.expression())
         if tok.type == "IF":
             self.advance(); cond = self.expression(); then = self.block()
             otherwise = []
@@ -184,16 +239,7 @@ class Parser:
             step = self.expression() if self.match("STEP") else ("lit", tok.line, 1)
             return ("for", tok.line, name, start, end, step, self.block())
         if tok.type == "FUNC":
-            self.advance()
-            name = self.expect("IDENT", "توقعت اسم دالة").value
-            self.expect("(", "توقعت (")
-            params = []
-            if self.cur.type != ")":
-                params.append(self.expect("IDENT", "توقعت اسم معامل").value)
-                while self.match(","):
-                    params.append(self.expect("IDENT", "توقعت اسم معامل").value)
-            self.expect(")", "توقعت )")
-            return ("func", tok.line, name, params, self.block())
+            return self.parse_function()
         if tok.type == "RETURN":
             self.advance()
             value = None if self.cur.type in ("NEWLINE", ";", "}", "EOF") else self.expression()
@@ -216,15 +262,26 @@ class Parser:
         if tok.type == "TRY":
             self.advance(); body = self.block()
             self.skip_separators()
-            self.expect("CATCH", "توقعت امسك بعد حاول")
-            err = self.expect("IDENT", "توقعت اسم متغير الخطأ").value if self.cur.type == "IDENT" else "الخطأ"
-            return ("try", tok.line, body, err, self.block())
+            err, handler = "الخطأ", []
+            if self.match("CATCH"):
+                err = self.expect("IDENT", "توقعت اسم متغير الخطأ").value if self.cur.type == "IDENT" else "الخطأ"
+                handler = self.block()
+                self.skip_separators()
+            finally_body = self.block() if self.match("FINALLY") else []
+            if not handler and not finally_body:
+                raise SadError("توقعت امسك أو أخيراً بعد حاول", tok.line)
+            return ("try", tok.line, body, err, handler, finally_body)
         expr = self.expression()
         if self.cur.type == "=":
-            if expr[0] not in ("var", "index"):
+            if expr[0] not in ("var", "index", "attr"):
                 raise SadError("لا يمكن الإسناد إلى هذا التعبير", tok.line)
             self.advance()
             return ("assign", tok.line, expr, self.expression())
+        if self.cur.type in ("+=", "-=", "*=", "/="):
+            if expr[0] not in ("var", "index", "attr"):
+                raise SadError("لا يمكن الإسناد إلى هذا التعبير", tok.line)
+            op = self.advance().type[0]
+            return ("assign", tok.line, expr, ("bin", tok.line, op, expr, self.expression()))
         return ("expr", tok.line, expr)
 
     def expression(self):
@@ -268,6 +325,8 @@ class Parser:
     def unary(self):
         if self.cur.type == "-":
             tok = self.advance(); return ("neg", tok.line, self.unary())
+        if self.cur.type == "AWAIT":
+            tok = self.advance(); return ("await", tok.line, self.unary())
         return self.power()
 
     def power(self):
@@ -290,7 +349,7 @@ class Parser:
             elif self.cur.type == ".":
                 tok = self.advance()
                 attr = self.expect("IDENT", "توقعت اسم خاصية بعد .").value
-                expr = ("index", tok.line, expr, ("lit", tok.line, attr))
+                expr = ("attr", tok.line, expr, attr)
             elif self.cur.type == "[":
                 tok = self.advance(); index = self.expression()
                 self.expect("]", "توقعت ]")
@@ -350,28 +409,92 @@ class ContinueSignal(Exception):
     pass
 
 
+class SadThrow(Exception):
+    def __init__(self, value, line=None):
+        self.value, self.line = value, line
+        super().__init__(display(value))
+
+
+TYPE_CHECKS = {
+    "رقم": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+    "عدد": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    "عشري": lambda v: isinstance(v, float),
+    "نص": lambda v: isinstance(v, str),
+    "منطقي": lambda v: isinstance(v, bool),
+    "قائمة": lambda v: isinstance(v, list),
+    "قاموس": lambda v: isinstance(v, dict),
+    "فارغ": lambda v: v is None,
+    "أي": lambda v: True,
+}
+
+
+def type_name(value: Any) -> str:
+    if isinstance(value, bool):
+        return "منطقي"
+    if isinstance(value, (int, float)):
+        return "رقم"
+    if isinstance(value, str):
+        return "نص"
+    if isinstance(value, list):
+        return "قائمة"
+    if isinstance(value, dict):
+        return "قاموس"
+    if value is None:
+        return "فارغ"
+    if isinstance(value, SadInstance):
+        return value.cls.name
+    if isinstance(value, SadClass):
+        return "صنف"
+    if isinstance(value, SadTask):
+        return "مهمة"
+    return "دالة"
+
+
+def check_type(value, type_name_, line, name="القيمة"):
+    if not type_name_ or type_name_ == "أي":
+        return value
+    checker = TYPE_CHECKS.get(type_name_)
+    ok = checker(value) if checker else type_name(value) == type_name_
+    if not ok:
+        raise SadError(f"نوع {name} يجب أن يكون {type_name_}، لكنه {type_name(value)}", line)
+    return value
+
+
 class Env:
+    __slots__ = ("values", "types", "consts", "parent")
+
     def __init__(self, parent: "Env | None" = None):
         self.values: dict[str, Any] = {}
+        self.types: dict[str, str] = {}
+        self.consts: set[str] = set()
         self.parent = parent
 
-    def define(self, name, value):
+    def define(self, name, value, type_name_=None, const=False):
         self.values[name] = value
+        if type_name_:
+            self.types[name] = type_name_
+        if const:
+            self.consts.add(name)
 
     def get(self, name, line):
-        if name in self.values:
-            return self.values[name]
-        if self.parent:
-            return self.parent.get(name, line)
+        env = self
+        while env is not None:
+            if name in env.values:
+                return env.values[name]
+            env = env.parent
         raise SadError(f"متغير غير معرّف: {name}", line)
 
     def set(self, name, value, line):
-        if name in self.values:
-            self.values[name] = value
-        elif self.parent:
-            self.parent.set(name, value, line)
-        else:
-            raise SadError(f"متغير غير معرّف: {name} — عرّفه أولاً بـ عرّف", line)
+        env = self
+        while env is not None:
+            if name in env.values:
+                if name in env.consts:
+                    raise SadError(f"لا يمكن تغيير الثابت: {name}", line)
+                check_type(value, env.types.get(name), line, name)
+                env.values[name] = value
+                return
+            env = env.parent
+        raise SadError(f"متغير غير معرّف: {name} — عرّفه أولاً بـ عرّف", line)
 
 
 def display(value: Any) -> str:
@@ -387,12 +510,108 @@ def display(value: Any) -> str:
         return "[" + "، ".join(display(v) if not isinstance(v, str) else f'"{v}"' for v in value) + "]"
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
+    if isinstance(value, SadInstance):
+        return f"<{value.cls.name}>"
+    if isinstance(value, SadClass):
+        return f"<صنف {value.name}>"
+    if isinstance(value, SadTask):
+        return "<مهمة>"
     return str(value)
 
 
 class SadFunction:
-    def __init__(self, name, params, body, closure):
-        self.name, self.params, self.body, self.closure = name, params, body, closure
+    __slots__ = ("name", "params", "body", "closure", "ret_type", "is_async")
+
+    def __init__(self, name, params, body, closure, ret_type=None, is_async=False):
+        # params: list of (name, type|None); tolerate plain strings
+        self.params = [(p, None) if isinstance(p, str) else p for p in params]
+        self.name, self.body, self.closure = name, body, closure
+        self.ret_type, self.is_async = ret_type, is_async
+
+
+class SadClass:
+    __slots__ = ("name", "base", "methods", "closure")
+
+    def __init__(self, name, base, methods, closure):
+        self.name, self.base, self.methods, self.closure = name, base, methods, closure
+
+    def find_method(self, name):
+        cls = self
+        while cls is not None:
+            if name in cls.methods:
+                return cls.methods[name]
+            cls = cls.base
+        return None
+
+
+class SadInstance:
+    __slots__ = ("cls", "fields")
+
+    def __init__(self, cls):
+        self.cls, self.fields = cls, {}
+
+
+class SadBoundMethod:
+    __slots__ = ("instance", "fn")
+
+    def __init__(self, instance, fn):
+        self.instance, self.fn = instance, fn
+
+
+class SadTask:
+    __slots__ = ("fn", "args", "line", "done", "result")
+
+    def __init__(self, fn, args, line):
+        self.fn, self.args, self.line = fn, args, line
+        self.done, self.result = False, None
+
+
+def make_stdlib() -> dict[str, dict[str, Any]]:
+    """المكتبة القياسية — مشتركة بين المفسّر والمترجم السريع."""
+    return {
+        "رياضيات": {"جذر": math.sqrt, "مطلق": abs, "تقريب": round, "أرضية": math.floor,
+                    "سقف": math.ceil, "جيب": math.sin, "جيب_تمام": math.cos, "ظل": math.tan,
+                    "لوغاريتم": math.log, "ط": math.pi, "هـ": math.e,
+                    "قاسم_مشترك": math.gcd, "مضاعف_مشترك": math.lcm, "عاملي": math.factorial},
+        "نصوص": {"كبير": lambda s: str(s).upper(), "صغير": lambda s: str(s).lower(),
+                 "قسم": lambda s, sep=None: str(s).split(sep) if sep else str(s).split(),
+                 "اجمع": lambda sep, lst: str(sep).join(display(x) for x in lst),
+                 "استبدل": lambda s, a, b: str(s).replace(str(a), str(b)),
+                 "قص": lambda s: str(s).strip(), "عكس": lambda s: str(s)[::-1],
+                 "يبدأ_ب": lambda s, p: str(s).startswith(str(p)),
+                 "ينتهي_ب": lambda s, p: str(s).endswith(str(p))},
+        "قوائم": {"رتب": lambda lst: sorted(lst), "اعكس": lambda lst: list(reversed(lst)),
+                  "مجموع": sum, "أكبر": max, "أصغر": min,
+                  "فريد": lambda lst: list(dict.fromkeys(lst))},
+        "وقت": {"الآن": time.time, "نام": time.sleep},
+        "تاريخ": {"اليوم": lambda: datetime.date.today().isoformat(),
+                  "الآن": lambda: datetime.datetime.now().isoformat(timespec="seconds")},
+        "عشوائيات": {"رقم": random.random, "عدد": random.randint,
+                        "اختيار": random.choice, "خلط": lambda lst: random.sample(lst, len(lst)),
+                        "بذرة": random.seed},
+        "إحصاء": {"متوسط": statistics.mean, "وسيط": statistics.median,
+                  "انحراف": statistics.pstdev, "مجموع": sum},
+        "نمط": {"بحث": lambda p, s: (m.group(0) if (m := re.search(p, str(s))) else None),
+                "كل": lambda p, s: re.findall(p, str(s)),
+                "استبدل": lambda p, r, s: re.sub(p, str(r), str(s)),
+                "يطابق": lambda p, s: bool(re.fullmatch(p, str(s)))},
+        "تشفير": {"بصمة": lambda s: hashlib.sha256(str(s).encode()).hexdigest(),
+                  "ترميز64": lambda s: base64.b64encode(str(s).encode()).decode(),
+                  "فك64": lambda s: base64.b64decode(str(s)).decode()},
+        "نظام": {"بيئة": lambda name, default=None: os.environ.get(name, default),
+                 "مجلد": os.getcwd, "منصة": lambda: sys.platform},
+        "جيبسون": {"حلل": json.loads, "نص": lambda obj: json.dumps(obj, ensure_ascii=False)},
+        "json": {"حلل": json.loads, "نص": lambda obj: json.dumps(obj, ensure_ascii=False)},
+        "ويب": {"اجلب": lambda url: urllib.request.urlopen(url, timeout=15).read().decode("utf-8", "replace")},
+        "ملفات": {"اقرأ": lambda path: open(path, encoding="utf-8").read(),
+                  "اكتب": lambda path, text: open(path, "w", encoding="utf-8").write(str(text)),
+                  "أضف": lambda path, text: open(path, "a", encoding="utf-8").write(str(text)),
+                  "يوجد": os.path.exists, "احذف": os.remove, "قائمة": os.listdir},
+    }
+
+
+# أسماء وحدات بديلة مريحة
+STDLIB_ALIASES = {}
 
 
 class Interpreter:
@@ -407,7 +626,21 @@ class Interpreter:
             "طول": lambda x: len(x),
             "نص": lambda x: display(x),
             "رقم": lambda x: float(x) if "." in str(x) else int(str(x).translate(ARABIC_DIGITS)),
-            "نوع": lambda x: {bool: "منطقي", int: "رقم", float: "رقم", str: "نص", list: "قائمة", type(None): "فارغ", dict: "قاموس"}.get(type(x), "دالة"),
+            "نوع": type_name,
+            "تأكد": self._assert, "قالب": lambda tpl, data: re.sub(
+                r"\{(\w+)\}", lambda m: display(data.get(m.group(1), "")), str(tpl)),
+            "طبق": lambda fn, lst: [self.call_value(fn, [x], None) for x in lst],
+            "صفّي": lambda fn, lst: [x for x in lst if self.call_value(fn, [x], None)],
+            "صفي": lambda fn, lst: [x for x in lst if self.call_value(fn, [x], None)],
+            "اختزل": self._reduce,
+            "متوسط": statistics.mean, "وسيط": statistics.median,
+            "احذف": lambda lst, i: lst.pop(i), "أدخل_عند": lambda lst, i, x: lst.insert(i, x),
+            "نسخ": lambda x: list(x) if isinstance(x, list) else dict(x),
+            "فريد": lambda lst: list(dict.fromkeys(lst)),
+            "كلها": lambda lst: all(lst), "بعضها": lambda lst: any(lst),
+            "عدّ": lambda lst, x: lst.count(x), "موضع": lambda lst, x: lst.index(x),
+            "قص": lambda s: str(s).strip(), "عكس_نص": lambda s: str(s)[::-1],
+            "نام": time.sleep, "الآن": time.time,
             "أضف": lambda lst, x: lst.append(x),
             "أدخل": lambda prompt="": self.input_fn(str(prompt)),
             "ادخل": lambda prompt="": self.input_fn(str(prompt)),
@@ -432,8 +665,58 @@ class Interpreter:
         }.items():
             self.globals.define(name, fn)
 
+    @staticmethod
+    def _assert(cond, message="فشل التأكد"):
+        if not cond:
+            raise SadError(str(message))
+        return True
+
+    def _reduce(self, fn, lst, start=None):
+        items = list(lst)
+        acc = start if start is not None else items.pop(0)
+        for x in items:
+            acc = self.call_value(fn, [acc, x], None)
+        return acc
+
     def run(self, source: str):
         self.exec_block(Parser(tokenize(source)).parse(), self.globals)
+
+    def call_value(self, fn, args, line):
+        if isinstance(fn, SadBoundMethod):
+            return self.call_value(fn.fn, [fn.instance, *args], line)
+        if isinstance(fn, SadClass):
+            instance = SadInstance(fn)
+            init = fn.find_method("إنشاء") or fn.find_method("انشاء")
+            if init is not None:
+                self._call_sad(init, [instance, *args], line)
+            elif args:
+                raise SadError(f"الصنف {fn.name} لا يأخذ معاملات (لا توجد دالة إنشاء)", line)
+            return instance
+        if isinstance(fn, SadFunction):
+            if fn.is_async:
+                return SadTask(fn, args, line)
+            return self._call_sad(fn, args, line)
+        if callable(fn):
+            try:
+                return fn(*args)
+            except (SadError, SadThrow):
+                raise
+            except Exception as exc:
+                raise SadError(str(exc), line)
+        raise SadError("هذا ليس دالة يمكن استدعاؤها", line)
+
+    def _call_sad(self, fn, args, line):
+        if len(args) != len(fn.params):
+            raise SadError(f"الدالة {fn.name} تتوقع {len(fn.params)} معاملاً، وصلها {len(args)}", line)
+        child = Env(fn.closure)
+        for (pname, ptype), arg in zip(fn.params, args):
+            check_type(arg, ptype, line, pname)
+            child.define(pname, arg, ptype)
+        try:
+            self.exec_block(fn.body, child)
+        except ReturnSignal as ret:
+            return check_type(ret.value, fn.ret_type, line, f"نتيجة {fn.name}")
+        return check_type(None, fn.ret_type, line, f"نتيجة {fn.name}")
 
     def exec_block(self, statements, env):
         for stmt in statements:
@@ -442,17 +725,36 @@ class Interpreter:
     def exec_stmt(self, stmt, env):
         kind, line = stmt[0], stmt[1]
         if kind == "let":
-            env.define(stmt[2], self.eval(stmt[3], env))
+            value = check_type(self.eval(stmt[3], env), stmt[4], line, stmt[2])
+            env.define(stmt[2], value, stmt[4], stmt[5])
         elif kind == "assign":
             target, value = stmt[2], self.eval(stmt[3], env)
             if target[0] == "var":
                 env.set(target[2], value, line)
+            elif target[0] == "attr":
+                obj = self.eval(target[2], env)
+                if isinstance(obj, SadInstance):
+                    obj.fields[target[3]] = value
+                elif isinstance(obj, dict):
+                    obj[target[3]] = value
+                else:
+                    raise SadError("لا يمكن إسناد خاصية إلى هذه القيمة", line)
             else:
                 obj, index = self.eval(target[2], env), self.eval(target[3], env)
                 try:
                     obj[index] = value
                 except Exception:
                     raise SadError("فهرس غير صالح للإسناد", line)
+        elif kind == "class":
+            base = None
+            if stmt[3]:
+                base = env.get(stmt[3], line)
+                if not isinstance(base, SadClass):
+                    raise SadError(f"{stmt[3]} ليس صنفاً", line)
+            methods = {m[2]: SadFunction(m[2], m[3], m[4], env, m[5], m[6]) for m in stmt[4]}
+            env.define(stmt[2], SadClass(stmt[2], base, methods, env))
+        elif kind == "throw":
+            raise SadThrow(self.eval(stmt[2], env), line)
         elif kind == "expr":
             self.eval(stmt[2], env)
         elif kind == "if":
@@ -494,12 +796,23 @@ class Interpreter:
                     continue
         elif kind == "try":
             try:
-                self.exec_block(stmt[2], env)
-            except SadError as exc:
-                child = Env(env); child.define(stmt[3], str(exc))
-                self.exec_block(stmt[4], child)
+                try:
+                    self.exec_block(stmt[2], env)
+                except SadThrow as thrown:
+                    if not stmt[4]:
+                        raise
+                    child = Env(env); child.define(stmt[3], thrown.value)
+                    self.exec_block(stmt[4], child)
+                except SadError as exc:
+                    if not stmt[4]:
+                        raise
+                    child = Env(env); child.define(stmt[3], str(exc))
+                    self.exec_block(stmt[4], child)
+            finally:
+                if stmt[5]:
+                    self.exec_block(stmt[5], env)
         elif kind == "func":
-            env.define(stmt[2], SadFunction(stmt[2], stmt[3], stmt[4], env))
+            env.define(stmt[2], SadFunction(stmt[2], stmt[3], stmt[4], env, stmt[5], stmt[6]))
         elif kind == "return":
             raise ReturnSignal(self.eval(stmt[2], env) if stmt[2] else None)
         elif kind == "break":
@@ -508,23 +821,7 @@ class Interpreter:
             raise ContinueSignal()
 
     def stdlib(self, name):
-        libs = {
-            "رياضيات": {"جذر": math.sqrt, "مطلق": abs, "تقريب": round, "أرضية": math.floor,
-                        "سقف": math.ceil, "جيب": math.sin, "جيب_تمام": math.cos, "ط": math.pi},
-            "نصوص": {"كبير": lambda s: str(s).upper(), "صغير": lambda s: str(s).lower(),
-                     "قسم": lambda s, sep=None: str(s).split(sep) if sep else str(s).split(),
-                     "اجمع": lambda sep, lst: str(sep).join(display(x) for x in lst)},
-            "قوائم": {"رتب": lambda lst: sorted(lst), "اعكس": lambda lst: list(reversed(lst)),
-                      "مجموع": sum, "أكبر": max, "أصغر": min},
-            "وقت": {"الآن": time.time, "نام": time.sleep},
-            "جيبسون": {"حلل": json.loads, "نص": lambda obj: json.dumps(obj, ensure_ascii=False)},
-            "json": {"حلل": json.loads, "نص": lambda obj: json.dumps(obj, ensure_ascii=False)},
-            "ويب": {"اجلب": lambda url: urllib.request.urlopen(url, timeout=15).read().decode("utf-8", "replace")},
-            "ملفات": {"اقرأ": lambda path: open(path, encoding="utf-8").read(),
-                      "اكتب": lambda path, text: open(path, "w", encoding="utf-8").write(str(text)),
-                      "يوجد": os.path.exists},
-        }
-        return libs.get(name)
+        return make_stdlib().get(STDLIB_ALIASES.get(name, name))
 
     def do_import(self, target, env, line):
         lib = self.stdlib(target)
@@ -578,28 +875,32 @@ class Interpreter:
                 return obj[index]
             except Exception:
                 raise SadError("فهرس خارج النطاق أو غير صالح", line)
+        if kind == "attr":
+            obj, attr = self.eval(expr[2], env), expr[3]
+            if isinstance(obj, SadInstance):
+                if attr in obj.fields:
+                    return obj.fields[attr]
+                method = obj.cls.find_method(attr)
+                if method is not None:
+                    return SadBoundMethod(obj, method)
+                raise SadError(f"لا توجد خاصية {attr} في {obj.cls.name}", line)
+            if isinstance(obj, dict):
+                if attr in obj:
+                    return obj[attr]
+                raise SadError(f"لا يوجد مفتاح {attr}", line)
+            raise SadError(f"لا توجد خاصية {attr} في {type_name(obj)}", line)
+        if kind == "await":
+            value = self.eval(expr[2], env)
+            if isinstance(value, SadTask):
+                if not value.done:
+                    value.result = self._call_sad(value.fn, value.args, value.line)
+                    value.done = True
+                return value.result
+            return value
         if kind == "call":
             fn = self.eval(expr[2], env)
             args = [self.eval(a, env) for a in expr[3]]
-            if isinstance(fn, SadFunction):
-                if len(args) != len(fn.params):
-                    raise SadError(f"الدالة {fn.name} تتوقع {len(fn.params)} معاملاً، وصلها {len(args)}", line)
-                child = Env(fn.closure)
-                for param, arg in zip(fn.params, args):
-                    child.define(param, arg)
-                try:
-                    self.exec_block(fn.body, child)
-                except ReturnSignal as ret:
-                    return ret.value
-                return None
-            if callable(fn):
-                try:
-                    return fn(*args)
-                except SadError:
-                    raise
-                except Exception as exc:
-                    raise SadError(str(exc), line)
-            raise SadError("هذا ليس دالة يمكن استدعاؤها", line)
+            return self.call_value(fn, args, line)
         if kind == "bin":
             op, left, right = expr[2], self.eval(expr[3], env), self.eval(expr[4], env)
             try:
@@ -639,7 +940,7 @@ def run_source(source: str, out=None) -> Interpreter:
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("--version", "-v", "الإصدار"):
-        print("لغة الصاد 0.1.0")
+        print("لغة الصاد 0.2.0")
         return 0
     if argv and argv[0] in ("run", "شغّل", "شغل"):
         argv = argv[1:]
@@ -648,8 +949,24 @@ def main(argv=None) -> int:
     elif argv and argv[0] in ("check", "افحص") and len(argv) > 1:
         try:
             with open(argv[1], encoding="utf-8") as fh:
-                Parser(tokenize(fh.read())).parse()
+                source = fh.read()
+            Parser(tokenize(source)).parse()
+            from .checker import check_types
+            errors = check_types(source)
+            if errors:
+                for err in errors:
+                    print(err, file=sys.stderr)
+                return 1
             print("سليم ✓")
+            return 0
+        except (SadError, OSError) as exc:
+            print(exc, file=sys.stderr)
+            return 1
+    elif argv and argv[0] in ("ترجم", "transpile") and len(argv) > 1:
+        try:
+            with open(argv[1], encoding="utf-8") as fh:
+                from .cpp import transpile_cpp
+                print(transpile_cpp(fh.read()))
             return 0
         except (SadError, OSError) as exc:
             print(exc, file=sys.stderr)
@@ -663,14 +980,18 @@ def main(argv=None) -> int:
     interp = Interpreter(base_dir=os.path.dirname(os.path.abspath(argv[-1])) if argv else None)
     try:
         if argv and argv[0] in ("-h", "--help", "مساعدة"):
-            print("لغة الصاد — الاستخدام: python -m alsad [--سريع] ملف.sad   أو بدون ملف للوضع التفاعلي")
+            print("لغة الصاد — الاستخدام: python -m alsad [--سريع|--أصلي] ملف.sad   أو بدون ملف للوضع التفاعلي")
             return 0
         fast = any(a in ("--fast", "--سريع", "-س") for a in argv)
-        argv = [a for a in argv if a not in ("--fast", "--سريع", "-س")]
+        native = any(a in ("--native", "--أصلي", "-أ") for a in argv)
+        argv = [a for a in argv if a not in ("--fast", "--سريع", "-س", "--native", "--أصلي", "-أ")]
         if argv:
             with open(argv[0], encoding="utf-8") as fh:
                 source = fh.read()
-            if fast:
+            if native:
+                from .cpp import run_native
+                return run_native(source)
+            elif fast:
                 from .compiler import run_fast
                 run_fast(source, base_dir=os.path.dirname(os.path.abspath(argv[0])))
             else:
@@ -689,6 +1010,9 @@ def main(argv=None) -> int:
                         interp.run(line)
                     except SadError as exc:
                         print(exc)
+    except SadThrow as thrown:
+        print(f"خطأ غير مُمسك: {display(thrown.value)}", file=sys.stderr)
+        return 1
     except (SadError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 1
