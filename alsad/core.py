@@ -1020,7 +1020,7 @@ def run_source(source: str, out=None) -> Interpreter:
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("--version", "-v", "الإصدار"):
-        print("لغة الصاد 0.5.0")
+        print("لغة الصاد 0.6.0")
         return 0
     if argv and argv[0] in ("نسّق", "نسق", "format", "fmt") and len(argv) > 1:
         try:
